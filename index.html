@@ -201,16 +201,16 @@
         import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         import { getFirestore, doc, getDoc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
-       const firebaseConfig = {
-              apiKey: "AIzaSyARvsbsKVhLgkagCAqwye2Ij75OFr5fx2k",
-              authDomain: "clinic-tasks-2289d.firebaseapp.com",
-              databaseURL: "https://clinic-tasks-2289d-default-rtdb.firebaseio.com",
-              projectId: "clinic-tasks-2289d",
-              storageBucket: "clinic-tasks-2289d.firebasestorage.app",
-              messagingSenderId: "955504421580",
-              appId: "1:955504421580:web:608a1268db5a0de0a9b069",
-              measurementId: "G-MXWTN5ZE5G"
-            };
+        const firebaseConfig = {
+            apiKey: "AIzaSyARvsbsKVhLgkagCAqwye2Ij75OFr5fx2k",
+            authDomain: "clinic-tasks-2289d.firebaseapp.com",
+            databaseURL: "https://clinic-tasks-2289d-default-rtdb.firebaseio.com",
+            projectId: "clinic-tasks-2289d",
+            storageBucket: "clinic-tasks-2289d.firebasestorage.app",
+            messagingSenderId: "955504421580",
+            appId: "1:955504421580:web:608a1268db5a0de0a9b069",
+            measurementId: "G-MXWTN5ZE5G"
+        };
 
         const appId = 'clinic-roulette-app';
         const app = initializeApp(firebaseConfig);
@@ -224,6 +224,18 @@
         let countdownInterval = null;
         
         const diceIcons = ['fa-dice-one', 'fa-dice-two', 'fa-dice-three', 'fa-dice-four', 'fa-dice-five', 'fa-dice-six'];
+
+        // ترتيب الأسبوع اللي فات (الجولة 0): عيسى (t1 قديمة) - أمنية (t2 متوسطة) - ميار (t3 جديدة)
+        const teamOrder = ['عيسى', 'أمنية', 'ميار'];
+        const taskOrder = ['t1', 't2', 't3'];
+
+        // دالة التدوير (1 -> 3 -> 2 -> 1)
+        function getRotatedTask(empName, roundNumber = 1) {
+            const personIndex = teamOrder.indexOf(empName);
+            if (personIndex === -1) return 't1';
+            const taskIndex = ((personIndex - roundNumber) % 3 + 3) % 3;
+            return taskOrder[taskIndex];
+        }
 
         const elements = {
             loading: document.getElementById('loading-area'),
@@ -248,7 +260,7 @@
                     if (docSnap.exists()) {
                         globalState = docSnap.data();
                         updateUI();
-                        populateAdminPanel(); // sync admin panel if open
+                        populateAdminPanel();
                     } else {
                         setDefaultState();
                     }
@@ -268,6 +280,7 @@
             target.setMinutes(target.getMinutes() + 10);
 
             const defaultState = {
+                roundNumber: 1, // نبدأ من الجولة 1 (توزيع الأسبوع الحالي)
                 targetTime: target.getTime(),
                 tasksMap: {
                     't1': { name: "العيادات القديمة", message: "قدها يا بطل 🦸‍♂️", colorClass: "text-blue-600", boxClass: "bg-blue-50 border-blue-300", icon: "🦸‍♂️" },
@@ -367,25 +380,17 @@
                     if (snap.exists()) {
                         const latestState = snap.data();
                         
-                        if (latestState.assignments[currentUser]) {
-                            // Already rolled
-                        } else {
-                            let available = latestState.available || [];
-                            if (available.length > 0) {
-                                const randomIndex = Math.floor(Math.random() * available.length);
-                                const assignedTaskId = available[randomIndex];
-                                
-                                available.splice(randomIndex, 1);
-                                latestState.assignments[currentUser] = {
-                                    taskId: assignedTaskId,
-                                    timestamp: Date.now()
-                                };
-                                latestState.available = available;
-                                
-                                await setDoc(stateRef, latestState); 
-                            } else {
-                                alert("عفواً، جميع التاسكات تم توزيعها!");
-                            }
+                        if (!latestState.assignments[currentUser]) {
+                            const currentRound = (typeof latestState.roundNumber === 'number') ? latestState.roundNumber : 1;
+                            const assignedTaskId = getRotatedTask(currentUser, currentRound);
+                            
+                            latestState.assignments[currentUser] = {
+                                taskId: assignedTaskId,
+                                timestamp: Date.now()
+                            };
+                            latestState.available = (latestState.available || []).filter(t => t !== assignedTaskId);
+                            
+                            await setDoc(stateRef, latestState); 
                         }
                     }
                 } catch (e) {
@@ -498,7 +503,13 @@
 
             const newTargetTime = new Date(timeInput).getTime();
 
+            // لو أول مرة نحفظ بعد التعديل ده يبدأ من الجولة 1، وبعدها يزود 1 كل أسبوع
+            const nextRound = (globalState && typeof globalState.roundNumber === 'number')
+                ? globalState.roundNumber + 1
+                : 1;
+
             const newState = {
+                roundNumber: nextRound,
                 targetTime: newTargetTime,
                 tasksMap: {
                     't1': { 
